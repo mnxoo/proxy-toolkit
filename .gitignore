@@ -1,0 +1,13 @@
+# Local & sensitive proxy configs (never commit subscriptions, tokens, or secrets)
+*.local.yaml
+*.local.yml
+*.secret.*
+configs/private/
+.env
+.env.*
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

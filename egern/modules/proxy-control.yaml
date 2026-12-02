@@ -1,0 +1,41 @@
+name: "Proxy Control Widget"
+description: "iOS 桌面与锁屏代理状态小组件，支持一键切换代理 Start / Stop、多接口容灾与离线缓存"
+author: "mnxoo"
+homepage: "https://github.com/mnxoo/proxy-toolkit"
+icon: "checkmark.shield.fill"
+
+env_schema:
+  TITLE:
+    name: "组件标题"
+    description: "显示在组件顶部的名称"
+    default_value: "Egern"
+  PROXY_POLICY:
+    name: "探测策略名"
+    description: "留空使用默认分流策略；可填写策略组名称（如 Proxy）"
+    default_value: ""
+  REFRESH_MINUTES:
+    name: "刷新间隔（分钟）"
+    description: "自动刷新周期，最低 5 分钟"
+    default_value: "15"
+  HIDE_IP:
+    name: "隐藏部分 IP"
+    description: "开启后对出口 IP 中间段脱敏显示"
+    options:
+      - "false"
+      - "true"
+  THEME:
+    name: "主题模式"
+    description: "支持跟随系统或固定浅色/深色"
+    options:
+      - "auto"
+      - "dark"
+      - "light"
+
+scriptings:
+  - generic:
+      name: "proxy-control"
+      script_url: "https://raw.githubusercontent.com/mnxoo/proxy-toolkit/main/egern/widgets/proxy-control.js"
+      timeout: 20
+
+widgets:
+  - name: "proxy-control"

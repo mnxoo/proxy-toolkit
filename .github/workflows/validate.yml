@@ -1,0 +1,55 @@
+name: Validate Scripts & YAML
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check JS syntax (ESM & Classic)
+        run: |
+          node -e '
+          const fs = require("fs");
+          const path = require("path");
+          const vm = require("vm");
+          function walk(dir) {
+            let out = [];
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (entry.name.startsWith(".")) continue;
+              const p = path.join(dir, entry.name);
+              if (entry.isDirectory()) out = out.concat(walk(p));
+              else if (entry.name.endsWith(".js")) out.push(p);
+            }
+            return out;
+          }
+          const files = walk(".");
+          for (const file of files) {
+            const src = fs.readFileSync(file, "utf8");
+            if (/^\s*export\s+/m.test(src)) {
+              new vm.SourceTextModule(src, { identifier: file });
+            } else {
+              new vm.Script(src, { filename: file });
+            }
+            console.log("JS OK:", file);
+          }
+          ' --experimental-vm-modules
+
+      - name: Validate YAML files
+        run: |
+          python3 -c '
+          import glob, yaml
+          for p in glob.glob("**/*.y*ml", recursive=True):
+              with open(p, "r", encoding="utf-8") as f:
+                  yaml.safe_load(f)
+              print("YAML OK:", p)
+          '

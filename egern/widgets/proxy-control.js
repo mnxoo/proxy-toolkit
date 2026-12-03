@@ -1,7 +1,9 @@
 /**
  * Egern Proxy Control & Network Status Widget
  * ------------------------------------------------------------
- * - Adaptive Light/Dark Apple-native UI for iOS Home & Lock Screen
+ * - "Muse Soft" look: warm cream + blush (light), deep plum (dark),
+ *   hot-pink accent; status colors stay honest (green running,
+ *   amber stopped, rose offline)
  * - Full compatibility across all 7 iOS widget families:
  *   systemSmall, systemMedium, systemLarge, systemExtraLarge,
  *   accessoryRectangular, accessoryCircular, accessoryInline
@@ -12,8 +14,8 @@
  *
  * Optional Environment Variables (ctx.env):
  *   TITLE            Widget header title (default: "Egern")
- *   PROXY_POLICY     Policy name for proxy probe (optional; uses default routing if unset)
- *   REFRESH_MINUTES  Auto-refresh interval in minutes (default: 15, min: 5)
+ *   PROXY_POLICY     Policy name for proxy probe (default: DefaultProxy)
+ *   REFRESH_MINUTES  Auto-refresh interval in minutes (default: 5, min: 5)
  *   TIMEOUT_MS       Per-request HTTP timeout in ms (default: 3500)
  *   HIDE_IP          "true" to mask middle octets of IP addresses (default: "false")
  *   THEME            "auto" | "dark" | "light" (default: "auto")
@@ -64,7 +66,9 @@ const IP_ENDPOINTS = [
 ];
 
 // ---------- Theme & Color Helpers ----------
-
+// "Muse Soft" look: warm cream + blush in light mode, deep plum in dark
+// mode, hot-pink accent. Soft and fluffy, but status colors stay honest:
+// green still means running, amber stopped, rose offline.
 function makePalette(themeMode) {
   const pick = (light, dark) => {
     if (themeMode === 'light') return light;
@@ -74,28 +78,28 @@ function makePalette(themeMode) {
 
   return {
     bgGradient: [
-      pick('#F5F7FB', '#0F141F'),
-      pick('#EBF0F8', '#151C2C'),
+      pick('#FFF9F3', '#1D1420'),
+      pick('#FDEEF3', '#261A29'),
     ],
-    cardBg: pick('#FFFFFFCC', '#1E2738CC'),
-    cardBorder: pick('#D8E1EE', '#2C3850'),
-    pillBg: pick('#E8EEF7', '#253147'),
-    textPrimary: pick('#0F172A', '#F8FAFC'),
-    textSecondary: pick('#475569', '#94A3B8'),
-    textMuted: pick('#64748B', '#64748B'),
-    accentBlue: pick('#007AFF', '#38BDF8'),
-    green: pick('#16A34A', '#22C55E'),
-    greenBg: pick('#DCFCE7', '#14532D88'),
-    greenBorder: pick('#86EFAC', '#22C55E55'),
-    amber: pick('#D97706', '#F59E0B'),
-    amberBg: pick('#FEF3C7', '#78350F88'),
-    amberBorder: pick('#FCD34D', '#F59E0B55'),
-    red: pick('#DC2626', '#EF4444'),
-    redBg: pick('#FEE2E2', '#7F1D1D88'),
-    redBorder: pick('#FCA5A5', '#EF444455'),
-    btnStartBg: pick('#16A34A', '#15803D'),
-    btnStopBg: pick('#DC2626', '#B91C1C'),
-    btnNeutralBg: pick('#E2E8F0', '#273449'),
+    cardBg: pick('#FFFFFFCC', '#2C2233CC'),
+    cardBorder: pick('#F2D7E0', '#40334A'),
+    pillBg: pick('#FBEFF4', '#342839'),
+    textPrimary: pick('#2E2230', '#FFF7F9'),
+    textSecondary: pick('#7A6A73', '#C4B3C0'),
+    textMuted: pick('#9A8A93', '#8A7A86'),
+    accent: pick('#FF2E63', '#FF6B9D'),
+    green: pick('#149A6B', '#2FD39A'),
+    greenBg: pick('#DDF5E9', '#0F3D2C88'),
+    greenBorder: pick('#8FDDBF', '#2FD39A55'),
+    amber: pick('#C77414', '#F5A623'),
+    amberBg: pick('#FDF0D3', '#4A2F0888'),
+    amberBorder: pick('#F3CE73', '#F5A62355'),
+    red: pick('#DF3E4D', '#F26D6D'),
+    redBg: pick('#FDE3E6', '#571B2288'),
+    redBorder: pick('#F6A8B0', '#F26D6D55'),
+    btnStartBg: pick('#FF2E63', '#F2386E'),
+    btnStopBg: pick('#E5484D', '#E5484D'),
+    btnNeutralBg: pick('#F3E2E8', '#2C2433'),
     btnOnAccent: '#FFFFFF',
   };
 }
@@ -666,9 +670,9 @@ function renderSmall(state, config, palette, refreshAfter) {
         direction: 'row',
         alignItems: 'center',
         gap: 4,
-        padding: [6, 8],
+        padding: [7, 10],
         backgroundColor: tMeta.bg,
-        borderRadius: 10,
+        borderRadius: 12,
         children: [
           { type: 'spacer' },
           {
@@ -727,7 +731,7 @@ function renderMedium(state, config, palette, refreshAfter) {
             src: 'sf-symbol:globe.asia.australia.fill',
             width: 16,
             height: 16,
-            color: palette.accentBlue,
+            color: palette.accent,
           },
           {
             type: 'text',
@@ -765,7 +769,7 @@ function renderMedium(state, config, palette, refreshAfter) {
         children: [
           buildInfoCard({
             icon: state.device.netIcon,
-            iconColor: palette.accentBlue,
+            iconColor: palette.accent,
             title: state.device.netType,
             primary: localPrimary,
             secondary: localSub,
@@ -858,7 +862,7 @@ function renderLarge(state, config, palette, refreshAfter) {
             src: 'sf-symbol:globe.asia.australia.fill',
             width: 20,
             height: 20,
-            color: palette.accentBlue,
+            color: palette.accent,
           },
           {
             type: 'text',
@@ -897,7 +901,7 @@ function renderLarge(state, config, palette, refreshAfter) {
           }),
           buildInfoCard({
             icon: 'arrow.triangle.branch',
-            iconColor: palette.accentBlue,
+            iconColor: palette.accent,
             title: '直连出口',
             primary: directIp,
             secondary: truncate(formatLocation(state.direct), 20),
@@ -915,7 +919,7 @@ function renderLarge(state, config, palette, refreshAfter) {
         children: [
           buildInfoCard({
             icon: state.device.netIcon,
-            iconColor: palette.accentBlue,
+            iconColor: palette.accent,
             title: `${state.device.netType}${state.device.iface ? ` (${state.device.iface})` : ''}`,
             primary: state.device.localIpv4 || '--',
             secondary: truncate(state.device.netLabel, 20),
@@ -965,7 +969,7 @@ function renderLarge(state, config, palette, refreshAfter) {
             type: 'text',
             text: '查看连接 ›',
             font: { size: 11, weight: 'semibold' },
-            textColor: palette.accentBlue,
+            textColor: palette.accent,
             maxLines: 1,
           },
         ],

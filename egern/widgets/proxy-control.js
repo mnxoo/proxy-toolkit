@@ -272,11 +272,19 @@ async function fetchGeoWithFailover(ctx, { policy, timeoutMs }) {
   return null;
 }
 
-// Lightweight latency probe: empty 204 responses, no body / JSON to parse.
-// The geo-IP lookup time is NOT a latency figure — a full HTTPS request
-// (DNS + TCP + TLS + JSON) to ip.sb / ipwho.is through a proxy routinely
-// takes 1000+ ms from China, so it must never be shown as "latency".
+// Latency probe: Egern measures node latency with a plain-HTTP 204
+// request — no TLS handshake (its URL Test Settings default to
+// https://www.gstatic.com/generate_204, and the common
+// proxy_latency_test_url is http://1.1.1.1/generate_204). An HTTPS probe
+// adds a full TLS handshake on top and reads several hundred ms higher
+// than the node latencies Egern shows, so HTTP comes first here. Two
+// attempts per URL, best result wins — the same "best of two" rule Egern
+// uses for its own via-proxy ping. The geo-IP lookup time is never used
+// as latency: a full HTTPS request (DNS + TCP + TLS + JSON) through a
+// proxy routinely takes 1000+ ms from China.
 const LATENCY_URLS = [
+  'http://www.gstatic.com/generate_204',
+  'http://1.1.1.1/generate_204',
   'https://www.google.com/generate_204',
   'https://connectivitycheck.gstatic.com/generate_204',
 ];
@@ -285,23 +293,29 @@ async function fetchLatencyMs(ctx, { policy, timeoutMs }) {
   if (!ctx || !ctx.http || typeof ctx.http.get !== 'function') {
     return null;
   }
+  const probeTimeout = Math.min(timeoutMs, 2000);
   for (const url of LATENCY_URLS) {
-    const started = Date.now();
-    try {
-      const options = {
-        timeout: timeoutMs,
-        headers: { 'User-Agent': 'Egern-Widget/1.0' },
-      };
-      if (policy) {
-        options.policy = policy;
+    let best = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const started = Date.now();
+      try {
+        const options = {
+          timeout: probeTimeout,
+          headers: { 'User-Agent': 'Egern-Widget/1.0' },
+        };
+        if (policy) {
+          options.policy = policy;
+        }
+        const resp = await ctx.http.get(url, options);
+        if (resp && resp.status >= 200 && resp.status < 400) {
+          const ms = Math.max(1, Date.now() - started);
+          best = best === null ? ms : Math.min(best, ms);
+        }
+      } catch (_) {
+        // Try again / next endpoint
       }
-      const resp = await ctx.http.get(url, options);
-      if (resp && resp.status >= 200 && resp.status < 400) {
-        return Math.max(1, Date.now() - started);
-      }
-    } catch (_) {
-      // Try next latency endpoint
     }
+    if (best !== null) return best;
   }
   return null;
 }

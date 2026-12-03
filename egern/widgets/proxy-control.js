@@ -456,8 +456,9 @@ function formatLocation(geo) {
 
 // Latency line shared by small/medium/large: one big left-aligned
 // number in the status color, placed between the title and the city —
-// the first thing the eye lands on after the header. Offline: a single
-// muted note instead.
+// the first thing the eye lands on after the header. The unit is half
+// the number's size and sits on its baseline, so "184 ms" reads as a
+// big number with a quiet unit. Offline: a single muted note instead.
 function latencyLine(state, palette, size) {
   const sMeta = statusMeta(state, palette);
   if (!state.online) {
@@ -469,13 +470,37 @@ function latencyLine(state, palette, size) {
       maxLines: 1,
     };
   }
+  if (!state.latencyMs) {
+    return {
+      type: 'text',
+      text: '--',
+      font: { size, weight: 'semibold' },
+      textColor: palette.textMuted,
+      maxLines: 1,
+    };
+  }
   return {
-    type: 'text',
-    text: state.latencyMs ? `${state.latencyMs} ms` : '--',
-    font: { size, weight: 'semibold' },
-    textColor: state.latencyMs ? sMeta.color : palette.textMuted,
-    maxLines: 1,
-    minScale: 0.8,
+    type: 'stack',
+    direction: 'row',
+    alignItems: 'end',
+    gap: 3,
+    children: [
+      {
+        type: 'text',
+        text: `${state.latencyMs}`,
+        font: { size, weight: 'semibold' },
+        textColor: sMeta.color,
+        maxLines: 1,
+        minScale: 0.8,
+      },
+      {
+        type: 'text',
+        text: 'ms',
+        font: { size: Math.round(size / 2), weight: 'semibold' },
+        textColor: sMeta.color,
+        maxLines: 1,
+      },
+    ],
   };
 }
 

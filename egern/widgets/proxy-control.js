@@ -9,8 +9,8 @@
  *   accessoryRectangular, accessoryCircular, accessoryInline
  * - Tap opens Egern (no toggle — the widget is a status display;
  *   start/stop happens inside the app)
- * - The egress city is the hero; latency sits quietly in the footer
- *   (network on the left, ms on the right in the status color)
+ * - The egress city is the hero; latency is the footer — one big
+ *   left-aligned number in the status color, no network name
  * - Resilient multi-endpoint IP/Geo failover, offline cache,
  *   built-in ctx.lookupIP enrichment, and defensive ctx guards
  *
@@ -454,44 +454,28 @@ function formatLocation(geo) {
 
 // ---------- Family-Specific Layouts ----------
 
-// Footer row shared by small/medium/large: the network on the left
-// (muted) and the latency on the right in the status color, so the
-// number stays visible without dominating the card. No policy name,
-// no exit label — the dot and the city already say enough. Offline:
+// Footer shared by small/medium/large: the latency alone, left-aligned
+// and big in the status color — the second hero after the city. No
+// network name: the SSID is not useful information on the home screen,
+// and Egern sometimes only exposes a raw value like "-- NR". Offline:
 // a single muted note instead.
-function footerRow(state, config, palette, netSize) {
+function footerRow(state, palette, latSize) {
   const sMeta = statusMeta(state, palette);
   if (!state.online) {
     return {
       type: 'text',
       text: '离线 · 缓存数据',
-      font: { size: netSize, weight: 'regular' },
+      font: { size: 11, weight: 'regular' },
       textColor: palette.textMuted,
       maxLines: 1,
     };
   }
   return {
-    type: 'stack',
-    direction: 'row',
-    alignItems: 'center',
-    gap: 6,
-    children: [
-      {
-        type: 'text',
-        text: truncate(state.device.netLabel, 16),
-        font: { size: netSize, weight: 'regular' },
-        textColor: palette.textMuted,
-        maxLines: 1,
-      },
-      { type: 'spacer' },
-      {
-        type: 'text',
-        text: state.latencyMs ? `${state.latencyMs} ms` : '--',
-        font: { size: netSize + 2, weight: 'semibold' },
-        textColor: state.latencyMs ? sMeta.color : palette.textMuted,
-        maxLines: 1,
-      },
-    ],
+    type: 'text',
+    text: state.latencyMs ? `${state.latencyMs} ms` : '--',
+    font: { size: latSize, weight: 'semibold' },
+    textColor: state.latencyMs ? sMeta.color : palette.textMuted,
+    maxLines: 1,
   };
 }
 
@@ -501,7 +485,7 @@ function renderSmall(state, config, palette, refreshAfter) {
 
   // Tap opens Egern; the widget itself never starts/stops the proxy.
   // Premium minimal layout: header at the top, the egress city as the
-  // hero anchored at the bottom, one quiet footer row (network + latency).
+  // hero anchored at the bottom, one big latency line.
   return {
     type: 'widget',
     url: 'egern:/',
@@ -556,7 +540,7 @@ function renderSmall(state, config, palette, refreshAfter) {
         maxLines: 1,
         minScale: 0.72,
       },
-      footerRow(state, config, palette, 10),
+      footerRow(state, palette, 20),
     ],
   };
 }
@@ -675,7 +659,7 @@ function renderMedium(state, config, palette, refreshAfter) {
         ],
       },
       { type: 'spacer' },
-      footerRow(state, config, palette, 11),
+      footerRow(state, palette, 18),
     ],
   };
 }
@@ -860,7 +844,7 @@ function renderLarge(state, config, palette, refreshAfter) {
       },
       { type: 'spacer' },
       // Footer: how the connection is made (policy + network)
-      footerRow(state, config, palette, 11),
+      footerRow(state, palette, 18),
       // Org / ASN detail strip (tap opens Egern connections) — flat row
       {
         type: 'stack',
@@ -938,7 +922,7 @@ function renderAccessoryRectangular(state, config, palette, refreshAfter) {
       {
         type: 'text',
         text: state.latencyMs ? `延迟 ${state.latencyMs} ms` : '延迟 --',
-        font: { size: 'caption2', weight: 'medium' },
+        font: { size: 'caption1', weight: 'medium' },
         opacity: 0.8,
         maxLines: 1,
       },

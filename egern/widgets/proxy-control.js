@@ -15,7 +15,11 @@
  * Optional Environment Variables (ctx.env):
  *   TITLE            Widget header title (default: "Egern")
  *   PROXY_POLICY     Policy name for proxy probe (default: DefaultProxy)
- *   REFRESH_MINUTES  Auto-refresh interval in minutes (default: 5, min: 5)
+ *   REFRESH_MINUTES  Auto-refresh interval in minutes (default: 15, min: 5)
+ *                    NOTE: iOS gives each widget a limited daily refresh
+ *                    budget. 5 min sounds fresher but burns the budget and
+ *                    the system then throttles refreshes for hours, leaving
+ *                    the widget stale. 15 min is the sustainable default.
  *   TIMEOUT_MS       Per-request HTTP timeout in ms (default: 3500)
  *   HIDE_IP          "true" to mask middle octets of IP addresses (default: "false")
  *   THEME            "auto" | "dark" | "light" (default: "auto")
@@ -356,12 +360,18 @@ async function collectState(ctx, config) {
     (proxyProbe && proxyProbe.latencyMs) || (directProbe && directProbe.latencyMs) || null;
   const latencyMs = lightProxy || lightDirect || geoLatency;
 
-  // Determine proxy active state using multi-signal consensus
+  // Determine proxy active state using multi-signal consensus.
+  // IP evidence wins: when both probes return an egress IP, equal IPs
+  // prove the traffic is NOT going through the proxy, no matter what the
+  // local signals say. (iOS can keep the Fake-IP DNS 198.18.x.x in
+  // dnsServers for a while after the tunnel drops; letting that stale
+  // signal override the IP evidence left the widget stuck on "running"
+  // long after the proxy was stopped.) The local TUN / Fake-IP DNS
+  // signal only decides when IP evidence is missing (a probe failed).
   let isProxyActive = false;
   if (online) {
     if (proxyProbe && directProbe && proxyProbe.ip && directProbe.ip) {
-      isProxyActive =
-        proxyProbe.ip !== directProbe.ip || device.hasLocalProxySignal;
+      isProxyActive = proxyProbe.ip !== directProbe.ip;
     } else if (device.hasLocalProxySignal) {
       isProxyActive = true;
     } else if (proxyProbe && !directProbe) {
@@ -1123,7 +1133,7 @@ export default async function (ctx) {
   const config = {
     title: safeEnv(ctx, 'TITLE', 'Egern'),
     proxyPolicy: safeEnv(ctx, 'PROXY_POLICY', 'DefaultProxy'),
-    refreshMinutes: clampInt(safeEnv(ctx, 'REFRESH_MINUTES', '5'), 5, 5, 180),
+    refreshMinutes: clampInt(safeEnv(ctx, 'REFRESH_MINUTES', '15'), 5, 5, 180),
     timeoutMs: clampInt(safeEnv(ctx, 'TIMEOUT_MS', '3500'), 3500, 1500, 10000),
     hideIp: safeEnv(ctx, 'HIDE_IP', 'false').toLowerCase() === 'true',
     theme: safeEnv(ctx, 'THEME', 'auto').toLowerCase(),

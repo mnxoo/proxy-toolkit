@@ -15,8 +15,8 @@ env_schema:
     default_value: "DefaultProxy"
   REFRESH_MINUTES:
     name: "刷新间隔（分钟）"
-    description: "自动刷新周期，最低 5 分钟"
-    default_value: "5"
+    description: "自动刷新周期，默认 15 分钟，最低 5 分钟；iOS 对每个小组件有每日刷新预算，设得太短反而会被系统限流、长时间不更新"
+    default_value: "15"
   HIDE_IP:
     name: "隐藏部分 IP"
     description: "开启后对出口 IP 中间段脱敏显示"

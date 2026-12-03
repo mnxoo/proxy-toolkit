@@ -272,11 +272,45 @@ async function fetchGeoWithFailover(ctx, { policy, timeoutMs }) {
   return null;
 }
 
+// Lightweight latency probe: empty 204 responses, no body / JSON to parse.
+// The geo-IP lookup time is NOT a latency figure — a full HTTPS request
+// (DNS + TCP + TLS + JSON) to ip.sb / ipwho.is through a proxy routinely
+// takes 1000+ ms from China, so it must never be shown as "latency".
+const LATENCY_URLS = [
+  'https://www.google.com/generate_204',
+  'https://connectivitycheck.gstatic.com/generate_204',
+];
+
+async function fetchLatencyMs(ctx, { policy, timeoutMs }) {
+  if (!ctx || !ctx.http || typeof ctx.http.get !== 'function') {
+    return null;
+  }
+  for (const url of LATENCY_URLS) {
+    const started = Date.now();
+    try {
+      const options = {
+        timeout: timeoutMs,
+        headers: { 'User-Agent': 'Egern-Widget/1.0' },
+      };
+      if (policy) {
+        options.policy = policy;
+      }
+      const resp = await ctx.http.get(url, options);
+      if (resp && resp.status >= 200 && resp.status < 400) {
+        return Math.max(1, Date.now() - started);
+      }
+    } catch (_) {
+      // Try next latency endpoint
+    }
+  }
+  return null;
+}
+
 async function collectState(ctx, config) {
   const device = readDeviceInfo(ctx);
   const cached = readCache(ctx);
 
-  const [proxyProbe, directProbe] = await Promise.all([
+  const [proxyProbe, directProbe, lightProxy, lightDirect] = await Promise.all([
     fetchGeoWithFailover(ctx, {
       policy: config.proxyPolicy || undefined,
       timeoutMs: config.timeoutMs,
@@ -285,11 +319,24 @@ async function collectState(ctx, config) {
       policy: 'DIRECT',
       timeoutMs: config.timeoutMs,
     }),
+    fetchLatencyMs(ctx, {
+      policy: config.proxyPolicy || undefined,
+      timeoutMs: config.timeoutMs,
+    }),
+    fetchLatencyMs(ctx, {
+      policy: 'DIRECT',
+      timeoutMs: config.timeoutMs,
+    }),
   ]);
 
   const online = Boolean(proxyProbe || directProbe);
   const egress = proxyProbe || directProbe || (cached && cached.egress) || null;
   const direct = directProbe || (cached && cached.direct) || null;
+  // Prefer the lightweight 204 probe; fall back to the geo lookup time so
+  // the display never gets worse than before if the 204 endpoints fail.
+  const geoLatency =
+    (proxyProbe && proxyProbe.latencyMs) || (directProbe && directProbe.latencyMs) || null;
+  const latencyMs = lightProxy || lightDirect || geoLatency;
 
   // Determine proxy active state using multi-signal consensus
   let isProxyActive = false;
@@ -302,10 +349,13 @@ async function collectState(ctx, config) {
     } else if (proxyProbe && !directProbe) {
       isProxyActive = true;
     }
-  } else if (device.hasLocalProxySignal) {
-    isProxyActive = true;
-  } else if (cached && typeof cached.isProxyActive === 'boolean') {
-    isProxyActive = cached.isProxyActive;
+  } else {
+    // Offline: never trust the cached on/off state. The cache can still say
+    // "running" after the proxy was stopped, which would leave the toggle
+    // button stuck on "stop". Only the live TUN / Fake-IP DNS signal counts
+    // when the probes cannot run. (The cache still supplies IP/location
+    // text above; it just no longer decides the toggle state.)
+    isProxyActive = device.hasLocalProxySignal;
   }
 
   const nowIso = new Date().toISOString();
@@ -316,7 +366,7 @@ async function collectState(ctx, config) {
     device,
     egress,
     direct,
-    latencyMs: (proxyProbe && proxyProbe.latencyMs) || (directProbe && directProbe.latencyMs) || null,
+    latencyMs,
     updatedAt: online ? nowIso : (cached && cached.updatedAt) || nowIso,
   };
 
@@ -1055,7 +1105,7 @@ export default async function (ctx) {
   const config = {
     title: safeEnv(ctx, 'TITLE', 'Egern'),
     proxyPolicy: safeEnv(ctx, 'PROXY_POLICY', ''),
-    refreshMinutes: clampInt(safeEnv(ctx, 'REFRESH_MINUTES', '15'), 15, 5, 180),
+    refreshMinutes: clampInt(safeEnv(ctx, 'REFRESH_MINUTES', '5'), 5, 5, 180),
     timeoutMs: clampInt(safeEnv(ctx, 'TIMEOUT_MS', '3500'), 3500, 1500, 10000),
     hideIp: safeEnv(ctx, 'HIDE_IP', 'false').toLowerCase() === 'true',
     theme: safeEnv(ctx, 'THEME', 'auto').toLowerCase(),

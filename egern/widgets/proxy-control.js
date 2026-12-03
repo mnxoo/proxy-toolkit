@@ -9,8 +9,8 @@
  *   accessoryRectangular, accessoryCircular, accessoryInline
  * - Tap opens Egern (no toggle — the widget is a status display;
  *   start/stop happens inside the app)
- * - The egress city is the hero; latency is the footer — one big
- *   left-aligned number in the status color, no network name
+ * - The egress city is the hero; latency is a big number right under
+ *   the title, above the city — the first thing the eye lands on
  * - Resilient multi-endpoint IP/Geo failover, offline cache,
  *   built-in ctx.lookupIP enrichment, and defensive ctx guards
  *
@@ -454,12 +454,11 @@ function formatLocation(geo) {
 
 // ---------- Family-Specific Layouts ----------
 
-// Footer shared by small/medium/large: the latency alone, left-aligned
-// and big in the status color — the second hero after the city. No
-// network name: the SSID is not useful information on the home screen,
-// and Egern sometimes only exposes a raw value like "-- NR". Offline:
-// a single muted note instead.
-function footerRow(state, palette, latSize) {
+// Latency line shared by small/medium/large: one big left-aligned
+// number in the status color, placed between the title and the city —
+// the first thing the eye lands on after the header. Offline: a single
+// muted note instead.
+function latencyLine(state, palette, size) {
   const sMeta = statusMeta(state, palette);
   if (!state.online) {
     return {
@@ -473,9 +472,10 @@ function footerRow(state, palette, latSize) {
   return {
     type: 'text',
     text: state.latencyMs ? `${state.latencyMs} ms` : '--',
-    font: { size: latSize, weight: 'semibold' },
+    font: { size, weight: 'semibold' },
     textColor: state.latencyMs ? sMeta.color : palette.textMuted,
     maxLines: 1,
+    minScale: 0.8,
   };
 }
 
@@ -484,8 +484,8 @@ function renderSmall(state, config, palette, refreshAfter) {
   const egressIp = maskIp(state.egress && state.egress.ip, config.hideIp);
 
   // Tap opens Egern; the widget itself never starts/stops the proxy.
-  // Premium minimal layout: header at the top, the egress city as the
-  // hero anchored at the bottom, one big latency line.
+  // Premium minimal layout: header at the top, a big latency number
+  // under it, then the egress city and IP anchored at the bottom.
   return {
     type: 'widget',
     url: 'egern:/',
@@ -523,7 +523,9 @@ function renderSmall(state, config, palette, refreshAfter) {
         ],
       },
       { type: 'spacer' },
-      // Hero: the egress city, large and calm (no latency number)
+      // Latency hero: big number between the title and the city
+      latencyLine(state, palette, 28),
+      // Hero: the egress city, large and calm
       {
         type: 'text',
         text: formatLocation(state.egress),
@@ -540,7 +542,6 @@ function renderSmall(state, config, palette, refreshAfter) {
         maxLines: 1,
         minScale: 0.72,
       },
-      footerRow(state, palette, 20),
     ],
   };
 }
@@ -595,6 +596,9 @@ function renderMedium(state, config, palette, refreshAfter) {
           },
         ],
       },
+      { type: 'spacer' },
+      // Latency hero: big number between the title and the city
+      latencyLine(state, palette, 28),
       // Main row: egress hero on the left, direct/local on the right
       {
         type: 'stack',
@@ -658,8 +662,6 @@ function renderMedium(state, config, palette, refreshAfter) {
           },
         ],
       },
-      { type: 'spacer' },
-      footerRow(state, palette, 18),
     ],
   };
 }
@@ -709,6 +711,8 @@ function renderLarge(state, config, palette, refreshAfter) {
           },
         ],
       },
+      // Latency hero: big number between the title and the city
+      latencyLine(state, palette, 28),
       // Hero row: egress city (left, large) + direct exit (right)
       {
         type: 'stack',
@@ -843,8 +847,6 @@ function renderLarge(state, config, palette, refreshAfter) {
         ],
       },
       { type: 'spacer' },
-      // Footer: how the connection is made (policy + network)
-      footerRow(state, palette, 18),
       // Org / ASN detail strip (tap opens Egern connections) — flat row
       {
         type: 'stack',

@@ -11,8 +11,8 @@ env_schema:
     default_value: "Egern"
   PROXY_POLICY:
     name: "探测策略名"
-    description: "留空使用默认分流策略；可填写策略组名称（如 Proxy）"
-    default_value: ""
+    description: "默认探测 DefaultProxy 策略组；可改为其他策略组名称"
+    default_value: "DefaultProxy"
   REFRESH_MINUTES:
     name: "刷新间隔（分钟）"
     description: "自动刷新周期，最低 5 分钟"

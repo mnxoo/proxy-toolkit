@@ -1118,7 +1118,7 @@ function renderAccessoryInline(state, config, palette, refreshAfter) {
 export default async function (ctx) {
   const config = {
     title: safeEnv(ctx, 'TITLE', 'Egern'),
-    proxyPolicy: safeEnv(ctx, 'PROXY_POLICY', ''),
+    proxyPolicy: safeEnv(ctx, 'PROXY_POLICY', 'DefaultProxy'),
     refreshMinutes: clampInt(safeEnv(ctx, 'REFRESH_MINUTES', '5'), 5, 5, 180),
     timeoutMs: clampInt(safeEnv(ctx, 'TIMEOUT_MS', '3500'), 3500, 1500, 10000),
     hideIp: safeEnv(ctx, 'HIDE_IP', 'false').toLowerCase() === 'true',

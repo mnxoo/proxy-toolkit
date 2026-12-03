@@ -70,9 +70,11 @@ const IP_ENDPOINTS = [
 ];
 
 // ---------- Theme & Color Helpers ----------
-// "Muse Soft" look: warm cream + blush in light mode, deep plum in dark
-// mode, hot-pink accent. Soft and fluffy, but status colors stay honest:
-// green still means running, amber stopped, rose offline.
+// "Muse Soft" look: warm cream + blush in light mode, hot-pink accent.
+// Dark mode follows the iPhone standard instead: a pure-black background
+// (#000000) with neutral dark-gray cards, so the widget sits naturally
+// next to the system's own widgets. Status colors stay honest: green
+// still means running, amber stopped, rose offline.
 function makePalette(themeMode) {
   const pick = (light, dark) => {
     if (themeMode === 'light') return light;
@@ -82,11 +84,11 @@ function makePalette(themeMode) {
 
   return {
     bgGradient: [
-      pick('#FFF9F3', '#1D1420'),
-      pick('#FDEEF3', '#261A29'),
+      pick('#FFF9F3', '#000000'),
+      pick('#FDEEF3', '#000000'),
     ],
-    cardBg: pick('#FFFFFFCC', '#2C2233CC'),
-    cardBorder: pick('#F2D7E0', '#40334A'),
+    cardBg: pick('#FFFFFFCC', '#1C1C1ECC'),
+    cardBorder: pick('#F2D7E0', '#38383ACC'),
     pillBg: pick('#FBEFF4', '#342839'),
     textPrimary: pick('#2E2230', '#FFF7F9'),
     textSecondary: pick('#7A6A73', '#C4B3C0'),
@@ -551,8 +553,9 @@ function renderSmall(state, config, palette, refreshAfter) {
       endPoint: { x: 1, y: 1 },
     },
     children: [
-      // Header: status dot + title + freshness (the dot says it all,
-      // so there is no separate "running" label anymore)
+      // Header: status dot + title (the dot says it all, so there is no
+      // separate "running" label anymore; the freshness timestamp was
+      // removed — it crowded the title and added nothing)
       {
         type: 'stack',
         direction: 'row',
@@ -572,15 +575,6 @@ function renderSmall(state, config, palette, refreshAfter) {
             textColor: palette.textPrimary,
             maxLines: 1,
             minScale: 0.8,
-          },
-          { type: 'spacer' },
-          {
-            type: 'date',
-            date: state.updatedAt,
-            format: 'relative',
-            font: { size: 10, weight: 'regular' },
-            textColor: palette.textMuted,
-            maxLines: 1,
           },
         ],
       },
@@ -668,7 +662,7 @@ function renderMedium(state, config, palette, refreshAfter) {
       endPoint: { x: 1, y: 1 },
     },
     children: [
-      // Header: status dot + title + freshness
+      // Header: status dot + title
       {
         type: 'stack',
         direction: 'row',
@@ -686,15 +680,6 @@ function renderMedium(state, config, palette, refreshAfter) {
             text: truncate(config.title, 14),
             font: { size: 15, weight: 'bold' },
             textColor: palette.textPrimary,
-            maxLines: 1,
-          },
-          { type: 'spacer' },
-          {
-            type: 'date',
-            date: state.updatedAt,
-            format: 'relative',
-            font: { size: 11, weight: 'regular' },
-            textColor: palette.textMuted,
             maxLines: 1,
           },
         ],
@@ -841,15 +826,6 @@ function renderLarge(state, config, palette, refreshAfter) {
             text: truncate(config.title, 18),
             font: { size: 17, weight: 'bold' },
             textColor: palette.textPrimary,
-            maxLines: 1,
-          },
-          { type: 'spacer' },
-          {
-            type: 'date',
-            date: state.updatedAt,
-            format: 'relative',
-            font: { size: 11, weight: 'regular' },
-            textColor: palette.textMuted,
             maxLines: 1,
           },
         ],

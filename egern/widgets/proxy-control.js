@@ -9,8 +9,8 @@
  *   accessoryRectangular, accessoryCircular, accessoryInline
  * - Tap opens Egern (no toggle — the widget is a status display;
  *   start/stop happens inside the app)
- * - No latency number by design: the egress city is the hero, so the
- *   widget reads as a calm status card, not a speed test
+ * - The egress city is the hero; latency sits quietly in the footer
+ *   (network on the left, ms on the right in the status color)
  * - Resilient multi-endpoint IP/Geo failover, offline cache,
  *   built-in ctx.lookupIP enrichment, and defensive ctx guards
  *
@@ -126,15 +126,6 @@ function clampInt(raw, fallback, min, max) {
   const n = parseInt(raw, 10);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
-}
-
-function countryCodeToFlag(code) {
-  if (!code || typeof code !== 'string' || code.length !== 2) return '🌐';
-  const upper = code.toUpperCase();
-  const c1 = upper.charCodeAt(0);
-  const c2 = upper.charCodeAt(1);
-  if (c1 < 65 || c1 > 90 || c2 < 65 || c2 > 90) return '🌐';
-  return String.fromCodePoint(0x1f1e6 + (c1 - 65), 0x1f1e6 + (c2 - 65));
 }
 
 function maskIp(ip, shouldHide) {
@@ -278,17 +269,81 @@ async function fetchGeoWithFailover(ctx, { policy, timeoutMs }) {
   return null;
 }
 
-// NOTE: latency measurement was removed with the latency display
-// (v3). The widget shows the egress city as its hero instead; the
-// old 204-probe code lives in git history if it ever comes back.
+// Latency probe: Egern measures node latency with a plain-HTTP 204
+// request — no TLS handshake (its URL Test Settings default to
+// https://www.gstatic.com/generate_204, and the common
+// proxy_latency_test_url is http://1.1.1.1/generate_204). Both HTTP
+// endpoints are probed concurrently and the best wins, so one slow
+// endpoint cannot dominate; HTTPS is only a fallback when both HTTP
+// endpoints fail. Each endpoint is warmed up first: a fresh request
+// from the scripting sandbox pays the full connection setup, which is
+// why the first measurement once read ~700 ms while Egern's own test
+// shows ~100 ms — the timed request right after reuses the warm
+// connection when the HTTP client pools keep-alive connections.
+async function fetchLatencyMs(ctx, { policy, timeoutMs }) {
+  if (!ctx || !ctx.http || typeof ctx.http.get !== 'function') {
+    return null;
+  }
+  const probeTimeout = Math.min(timeoutMs, 2000);
+  const optionsFor = () => {
+    const options = {
+      timeout: probeTimeout,
+      headers: { 'User-Agent': 'Egern-Widget/1.0' },
+    };
+    if (policy) {
+      options.policy = policy;
+    }
+    return options;
+  };
+  // Un-timed warm-up request: opens (and, when the client pools
+  // keep-alive connections, keeps) the connection so the timed request
+  // right after it measures the steady-state latency, not the setup cost.
+  const warm = async (url) => {
+    try {
+      await ctx.http.get(url, optionsFor());
+    } catch (_) {
+      // The timed attempt below fails the same way; move on.
+    }
+  };
+  const probe = async (url) => {
+    await warm(url);
+    const started = Date.now();
+    try {
+      const resp = await ctx.http.get(url, optionsFor());
+      if (resp && resp.status >= 200 && resp.status < 400) {
+        return Math.max(1, Date.now() - started);
+      }
+    } catch (_) {
+      // Try the next endpoint / phase
+    }
+    return null;
+  };
+  const bestOf = (results) => {
+    const ok = results.filter((v) => v !== null);
+    return ok.length ? Math.min(...ok) : null;
+  };
+  // HTTP first: no TLS handshake, matches Egern's own node test.
+  const httpBest = bestOf(
+    await Promise.all([
+      probe('http://www.gstatic.com/generate_204'),
+      probe('http://1.1.1.1/generate_204'),
+    ]),
+  );
+  if (httpBest !== null) return httpBest;
+  // HTTPS only when both HTTP endpoints fail.
+  return bestOf(
+    await Promise.all([
+      probe('https://www.google.com/generate_204'),
+      probe('https://connectivitycheck.gstatic.com/generate_204'),
+    ]),
+  );
+}
 
 async function collectState(ctx, config) {
   const device = readDeviceInfo(ctx);
   const cached = readCache(ctx);
 
-  // Only the two geo probes run now (no latency probes): the widget
-  // renders faster, and nothing displays a latency number anymore.
-  const [proxyProbe, directProbe] = await Promise.all([
+  const [proxyProbe, directProbe, lightProxy, lightDirect] = await Promise.all([
     fetchGeoWithFailover(ctx, {
       policy: config.proxyPolicy || undefined,
       timeoutMs: config.timeoutMs,
@@ -297,11 +352,20 @@ async function collectState(ctx, config) {
       policy: 'DIRECT',
       timeoutMs: config.timeoutMs,
     }),
+    fetchLatencyMs(ctx, {
+      policy: config.proxyPolicy || undefined,
+      timeoutMs: config.timeoutMs,
+    }),
+    fetchLatencyMs(ctx, {
+      policy: 'DIRECT',
+      timeoutMs: config.timeoutMs,
+    }),
   ]);
 
   const online = Boolean(proxyProbe || directProbe);
   const egress = proxyProbe || directProbe || (cached && cached.egress) || null;
   const direct = directProbe || (cached && cached.direct) || null;
+  const latencyMs = lightProxy || lightDirect || null;
   // Determine proxy active state using multi-signal consensus.
   // IP evidence wins: when both probes return an egress IP, equal IPs
   // prove the traffic is NOT going through the proxy, no matter what the
@@ -336,6 +400,7 @@ async function collectState(ctx, config) {
     device,
     egress,
     direct,
+    latencyMs,
     updatedAt: online ? nowIso : (cached && cached.updatedAt) || nowIso,
   };
 
@@ -381,39 +446,62 @@ function statusMeta(state, palette) {
   };
 }
 
+// No country flag by design: the city name alone is calmer.
 function formatLocation(geo) {
   if (!geo) return '暂无数据';
-  const flag = countryCodeToFlag(geo.countryCode);
-  const place = geo.city || geo.country || geo.countryCode || '未知地区';
-  return `${flag} ${place}`;
+  return geo.city || geo.country || geo.countryCode || '未知地区';
 }
 
 // ---------- Family-Specific Layouts ----------
 
-// Small muted label above the hero city: what the city below is.
-// (The dot already carries the status, so the label only disambiguates
-// the location: proxy exit, direct exit, or cached data while offline.)
-function heroLabelOf(state) {
-  if (!state.online) return '离线 · 缓存数据';
-  return state.isProxyActive ? '代理出口' : '直连出口';
-}
-
-// Quiet footer line: how the connection is made (policy + network).
-function footTextOf(state, config) {
-  if (!state.online) return '离线 · 显示缓存数据';
-  const net = truncate(state.device.netLabel, 16);
-  return state.isProxyActive ? `${config.proxyPolicy} · ${net}` : `直连 · ${net}`;
+// Footer row shared by small/medium/large: the network on the left
+// (muted) and the latency on the right in the status color, so the
+// number stays visible without dominating the card. No policy name,
+// no exit label — the dot and the city already say enough. Offline:
+// a single muted note instead.
+function footerRow(state, config, palette, netSize) {
+  const sMeta = statusMeta(state, palette);
+  if (!state.online) {
+    return {
+      type: 'text',
+      text: '离线 · 缓存数据',
+      font: { size: netSize, weight: 'regular' },
+      textColor: palette.textMuted,
+      maxLines: 1,
+    };
+  }
+  return {
+    type: 'stack',
+    direction: 'row',
+    alignItems: 'center',
+    gap: 6,
+    children: [
+      {
+        type: 'text',
+        text: truncate(state.device.netLabel, 16),
+        font: { size: netSize, weight: 'regular' },
+        textColor: palette.textMuted,
+        maxLines: 1,
+      },
+      { type: 'spacer' },
+      {
+        type: 'text',
+        text: state.latencyMs ? `${state.latencyMs} ms` : '--',
+        font: { size: netSize + 2, weight: 'semibold' },
+        textColor: state.latencyMs ? sMeta.color : palette.textMuted,
+        maxLines: 1,
+      },
+    ],
+  };
 }
 
 function renderSmall(state, config, palette, refreshAfter) {
   const sMeta = statusMeta(state, palette);
   const egressIp = maskIp(state.egress && state.egress.ip, config.hideIp);
-  const heroLabel = heroLabelOf(state);
-  const footText = footTextOf(state, config);
 
   // Tap opens Egern; the widget itself never starts/stops the proxy.
   // Premium minimal layout: header at the top, the egress city as the
-  // hero anchored at the bottom, one quiet footer line.
+  // hero anchored at the bottom, one quiet footer row (network + latency).
   return {
     type: 'widget',
     url: 'egern:/',
@@ -451,14 +539,6 @@ function renderSmall(state, config, palette, refreshAfter) {
         ],
       },
       { type: 'spacer' },
-      // What the city below is: proxy exit / direct exit / offline cache
-      {
-        type: 'text',
-        text: heroLabel,
-        font: { size: 10, weight: 'medium' },
-        textColor: palette.textMuted,
-        maxLines: 1,
-      },
       // Hero: the egress city, large and calm (no latency number)
       {
         type: 'text',
@@ -476,13 +556,7 @@ function renderSmall(state, config, palette, refreshAfter) {
         maxLines: 1,
         minScale: 0.72,
       },
-      {
-        type: 'text',
-        text: footText,
-        font: { size: 10, weight: 'regular' },
-        textColor: palette.textMuted,
-        maxLines: 1,
-      },
+      footerRow(state, config, palette, 10),
     ],
   };
 }
@@ -491,8 +565,6 @@ function renderMedium(state, config, palette, refreshAfter) {
   const sMeta = statusMeta(state, palette);
   const egressIp = maskIp(state.egress && state.egress.ip, config.hideIp);
   const directIp = maskIp(state.direct && state.direct.ip, config.hideIp);
-  const heroLabel = heroLabelOf(state);
-  const footText = footTextOf(state, config);
   // Right column: the direct exit while the proxy runs (the comparison
   // that matters); the local network once stopped, so the two columns
   // never duplicate each other.
@@ -555,13 +627,6 @@ function renderMedium(state, config, palette, refreshAfter) {
             children: [
               {
                 type: 'text',
-                text: heroLabel,
-                font: { size: 10, weight: 'medium' },
-                textColor: palette.textMuted,
-                maxLines: 1,
-              },
-              {
-                type: 'text',
                 text: formatLocation(state.egress),
                 font: { size: 28, weight: 'semibold' },
                 textColor: palette.textPrimary,
@@ -610,13 +675,7 @@ function renderMedium(state, config, palette, refreshAfter) {
         ],
       },
       { type: 'spacer' },
-      {
-        type: 'text',
-        text: footText,
-        font: { size: 11, weight: 'regular' },
-        textColor: palette.textMuted,
-        maxLines: 1,
-      },
+      footerRow(state, config, palette, 11),
     ],
   };
 }
@@ -625,8 +684,6 @@ function renderLarge(state, config, palette, refreshAfter) {
   const sMeta = statusMeta(state, palette);
   const egressIp = maskIp(state.egress && state.egress.ip, config.hideIp);
   const directIp = maskIp(state.direct && state.direct.ip, config.hideIp);
-  const heroLabel = heroLabelOf(state);
-  const footText = footTextOf(state, config);
   const dnsText =
     state.device.dnsServers.length > 0
       ? state.device.dnsServers.slice(0, 2).join(', ')
@@ -682,13 +739,6 @@ function renderLarge(state, config, palette, refreshAfter) {
             gap: 4,
             flex: 1,
             children: [
-              {
-                type: 'text',
-                text: heroLabel,
-                font: { size: 11, weight: 'medium' },
-                textColor: palette.textMuted,
-                maxLines: 1,
-              },
               {
                 type: 'text',
                 text: formatLocation(state.egress),
@@ -810,13 +860,7 @@ function renderLarge(state, config, palette, refreshAfter) {
       },
       { type: 'spacer' },
       // Footer: how the connection is made (policy + network)
-      {
-        type: 'text',
-        text: footText,
-        font: { size: 11, weight: 'regular' },
-        textColor: palette.textMuted,
-        maxLines: 1,
-      },
+      footerRow(state, config, palette, 11),
       // Org / ASN detail strip (tap opens Egern connections) — flat row
       {
         type: 'stack',
@@ -891,6 +935,13 @@ function renderAccessoryRectangular(state, config, palette, refreshAfter) {
         maxLines: 1,
         minScale: 0.75,
       },
+      {
+        type: 'text',
+        text: state.latencyMs ? `延迟 ${state.latencyMs} ms` : '延迟 --',
+        font: { size: 'caption2', weight: 'medium' },
+        opacity: 0.8,
+        maxLines: 1,
+      },
     ],
   };
 }
@@ -929,8 +980,6 @@ function renderAccessoryCircular(state, palette, refreshAfter) {
 
 function renderAccessoryInline(state, config, palette, refreshAfter) {
   const sMeta = statusMeta(state, palette);
-  const flag = state.egress ? countryCodeToFlag(state.egress.countryCode) : '🌐';
-
   return {
     type: 'widget',
     url: 'egern:/',
@@ -938,7 +987,7 @@ function renderAccessoryInline(state, config, palette, refreshAfter) {
     children: [
       {
         type: 'text',
-        text: `${sMeta.dot} ${truncate(config.title, 8)} ${sMeta.shortLabel} ${flag}`,
+        text: `${sMeta.dot} ${truncate(config.title, 8)} ${sMeta.shortLabel}`,
         font: { size: 'body', weight: 'medium' },
         maxLines: 1,
       },

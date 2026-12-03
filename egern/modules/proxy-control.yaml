@@ -1,5 +1,5 @@
 name: "Proxy Control Widget"
-description: "iOS 桌面与锁屏代理状态小组件：出口城市大字显示、状态圆点、多接口容灾与离线缓存；点按只打开 Egern"
+description: "iOS 桌面与锁屏代理状态小组件：出口城市大字显示、延迟、状态圆点、多接口容灾与离线缓存；点按只打开 Egern"
 author: "mnxoo"
 homepage: "https://github.com/mnxoo/proxy-toolkit"
 icon: "circle.fill"

@@ -284,26 +284,48 @@ async function fetchGeoWithFailover(ctx, { policy, timeoutMs }) {
 // than the node latencies Egern shows, so HTTP comes first here.
 // Both HTTP endpoints are probed concurrently and the best wins, so one
 // slow endpoint cannot dominate the number; HTTPS is only a fallback
-// when both HTTP endpoints fail. The geo-IP lookup time is NEVER used
-// as latency: a full HTTPS request (DNS + TCP + TLS + JSON) through a
-// proxy routinely takes 1000+ ms from China, and falling back to it is
-// how the widget once showed ~1300 ms against a real ~200 ms.
+// when both HTTP endpoints fail. Each endpoint is also warmed up first:
+// a fresh request from the scripting sandbox pays the full connection
+// setup (DNS + connect to the node + proxy handshake, plus TLS for
+// HTTPS), which is why the first measurement read ~700 ms while Egern's
+// own test shows ~100 ms — Egern's native test reuses warm connections.
+// The timed request right after reuses the warm connection when the
+// HTTP client pools keep-alive connections. If it does not pool, the
+// warm-up is just one extra request and the number is no worse than
+// before. The geo-IP lookup time is NEVER used as latency: a full HTTPS
+// request (DNS + TCP + TLS + JSON) through a proxy routinely takes
+// 1000+ ms from China, and falling back to it is how the widget once
+// showed ~1300 ms against a real ~200 ms.
 async function fetchLatencyMs(ctx, { policy, timeoutMs }) {
   if (!ctx || !ctx.http || typeof ctx.http.get !== 'function') {
     return null;
   }
   const probeTimeout = Math.min(timeoutMs, 2000);
+  const optionsFor = () => {
+    const options = {
+      timeout: probeTimeout,
+      headers: { 'User-Agent': 'Egern-Widget/1.0' },
+    };
+    if (policy) {
+      options.policy = policy;
+    }
+    return options;
+  };
+  // Un-timed warm-up request: opens (and, when the client pools
+  // keep-alive connections, keeps) the connection so the timed request
+  // right after it measures the steady-state latency, not the setup cost.
+  const warm = async (url) => {
+    try {
+      await ctx.http.get(url, optionsFor());
+    } catch (_) {
+      // The timed attempt below fails the same way; move on.
+    }
+  };
   const probe = async (url) => {
+    await warm(url);
     const started = Date.now();
     try {
-      const options = {
-        timeout: probeTimeout,
-        headers: { 'User-Agent': 'Egern-Widget/1.0' },
-      };
-      if (policy) {
-        options.policy = policy;
-      }
-      const resp = await ctx.http.get(url, options);
+      const resp = await ctx.http.get(url, optionsFor());
       if (resp && resp.status >= 200 && resp.status < 400) {
         return Math.max(1, Date.now() - started);
       }

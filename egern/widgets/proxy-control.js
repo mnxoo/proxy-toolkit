@@ -281,47 +281,56 @@ async function fetchGeoWithFailover(ctx, { policy, timeoutMs }) {
 // https://www.gstatic.com/generate_204, and the common
 // proxy_latency_test_url is http://1.1.1.1/generate_204). An HTTPS probe
 // adds a full TLS handshake on top and reads several hundred ms higher
-// than the node latencies Egern shows, so HTTP comes first here. Two
-// attempts per URL, best result wins — the same "best of two" rule Egern
-// uses for its own via-proxy ping. The geo-IP lookup time is never used
+// than the node latencies Egern shows, so HTTP comes first here.
+// Both HTTP endpoints are probed concurrently and the best wins, so one
+// slow endpoint cannot dominate the number; HTTPS is only a fallback
+// when both HTTP endpoints fail. The geo-IP lookup time is NEVER used
 // as latency: a full HTTPS request (DNS + TCP + TLS + JSON) through a
-// proxy routinely takes 1000+ ms from China.
-const LATENCY_URLS = [
-  'http://www.gstatic.com/generate_204',
-  'http://1.1.1.1/generate_204',
-  'https://www.google.com/generate_204',
-  'https://connectivitycheck.gstatic.com/generate_204',
-];
-
+// proxy routinely takes 1000+ ms from China, and falling back to it is
+// how the widget once showed ~1300 ms against a real ~200 ms.
 async function fetchLatencyMs(ctx, { policy, timeoutMs }) {
   if (!ctx || !ctx.http || typeof ctx.http.get !== 'function') {
     return null;
   }
   const probeTimeout = Math.min(timeoutMs, 2000);
-  for (const url of LATENCY_URLS) {
-    let best = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const started = Date.now();
-      try {
-        const options = {
-          timeout: probeTimeout,
-          headers: { 'User-Agent': 'Egern-Widget/1.0' },
-        };
-        if (policy) {
-          options.policy = policy;
-        }
-        const resp = await ctx.http.get(url, options);
-        if (resp && resp.status >= 200 && resp.status < 400) {
-          const ms = Math.max(1, Date.now() - started);
-          best = best === null ? ms : Math.min(best, ms);
-        }
-      } catch (_) {
-        // Try again / next endpoint
+  const probe = async (url) => {
+    const started = Date.now();
+    try {
+      const options = {
+        timeout: probeTimeout,
+        headers: { 'User-Agent': 'Egern-Widget/1.0' },
+      };
+      if (policy) {
+        options.policy = policy;
       }
+      const resp = await ctx.http.get(url, options);
+      if (resp && resp.status >= 200 && resp.status < 400) {
+        return Math.max(1, Date.now() - started);
+      }
+    } catch (_) {
+      // Try the next endpoint / phase
     }
-    if (best !== null) return best;
-  }
-  return null;
+    return null;
+  };
+  const bestOf = (results) => {
+    const ok = results.filter((v) => v !== null);
+    return ok.length ? Math.min(...ok) : null;
+  };
+  // HTTP first: no TLS handshake, matches Egern's own node test.
+  const httpBest = bestOf(
+    await Promise.all([
+      probe('http://www.gstatic.com/generate_204'),
+      probe('http://1.1.1.1/generate_204'),
+    ]),
+  );
+  if (httpBest !== null) return httpBest;
+  // HTTPS only when both HTTP endpoints fail.
+  return bestOf(
+    await Promise.all([
+      probe('https://www.google.com/generate_204'),
+      probe('https://connectivitycheck.gstatic.com/generate_204'),
+    ]),
+  );
 }
 
 async function collectState(ctx, config) {
@@ -350,11 +359,12 @@ async function collectState(ctx, config) {
   const online = Boolean(proxyProbe || directProbe);
   const egress = proxyProbe || directProbe || (cached && cached.egress) || null;
   const direct = directProbe || (cached && cached.direct) || null;
-  // Prefer the lightweight 204 probe; fall back to the geo lookup time so
-  // the display never gets worse than before if the 204 endpoints fail.
-  const geoLatency =
-    (proxyProbe && proxyProbe.latencyMs) || (directProbe && directProbe.latencyMs) || null;
-  const latencyMs = lightProxy || lightDirect || geoLatency;
+  // NOTE: the geo-IP lookup time is deliberately NOT a latency fallback.
+  // A full HTTPS lookup (DNS + TCP + TLS + JSON) through a proxy
+  // routinely takes 1000+ ms from China; showing it as "latency" is how
+  // the widget once displayed ~1300 ms against a real ~200 ms. When the
+  // 204 probes fail, latency stays unknown ("--") instead of a fake number.
+  const latencyMs = lightProxy || lightDirect || null;
 
   // Determine proxy active state using multi-signal consensus.
   // IP evidence wins: when both probes return an egress IP, equal IPs
@@ -579,7 +589,7 @@ function renderSmall(state, config, palette, refreshAfter) {
           }
         : {
             type: 'text',
-            text: sMeta.shortLabel,
+            text: state.online ? '--' : sMeta.shortLabel,
             font: { size: 30, weight: 'bold' },
             textColor: sMeta.color,
             maxLines: 1,
@@ -700,7 +710,7 @@ function renderMedium(state, config, palette, refreshAfter) {
               }
             : {
                 type: 'text',
-                text: sMeta.shortLabel,
+                text: state.online ? '--' : sMeta.shortLabel,
                 font: { size: 26, weight: 'bold' },
                 textColor: sMeta.color,
                 maxLines: 1,
@@ -855,7 +865,7 @@ function renderLarge(state, config, palette, refreshAfter) {
               }
             : {
                 type: 'text',
-                text: sMeta.shortLabel,
+                text: state.online ? '--' : sMeta.shortLabel,
                 font: { size: 32, weight: 'bold' },
                 textColor: sMeta.color,
                 maxLines: 1,

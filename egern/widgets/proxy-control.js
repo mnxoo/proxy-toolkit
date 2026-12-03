@@ -7,8 +7,8 @@
  * - Full compatibility across all 7 iOS widget families:
  *   systemSmall, systemMedium, systemLarge, systemExtraLarge,
  *   accessoryRectangular, accessoryCircular, accessoryInline
- * - One-tap proxy start/stop via official Egern URL Schemes
- *   (egern:/start & egern:/stop) with smart state detection
+ * - Tap opens Egern (no toggle — the widget is a status display;
+ *   start/stop happens inside the app)
  * - Resilient multi-endpoint IP/Geo failover, offline cache,
  *   built-in ctx.lookupIP enrichment, and defensive ctx guards
  *
@@ -101,10 +101,6 @@ function makePalette(themeMode) {
     red: pick('#DF3E4D', '#F26D6D'),
     redBg: pick('#FDE3E6', '#571B2288'),
     redBorder: pick('#F6A8B0', '#F26D6D55'),
-    btnStartBg: pick('#FF2E63', '#F2386E'),
-    btnStopBg: pick('#E5484D', '#E5484D'),
-    btnNeutralBg: pick('#F3E2E8', '#2C2433'),
-    btnOnAccent: '#FFFFFF',
   };
 }
 
@@ -415,9 +411,8 @@ async function collectState(ctx, config) {
 function statusMeta(state, palette) {
   if (!state.online) {
     return {
-      label: state.isCached ? '离线 · 缓存' : '网络离线',
       shortLabel: '离线',
-      icon: 'wifi.exclamationmark',
+      dot: '🔴',
       color: palette.red,
       bg: palette.redBg,
       border: palette.redBorder,
@@ -425,40 +420,19 @@ function statusMeta(state, palette) {
   }
   if (state.isProxyActive) {
     return {
-      label: '代理运行中',
       shortLabel: '运行中',
-      icon: 'checkmark.shield.fill',
+      dot: '🟢',
       color: palette.green,
       bg: palette.greenBg,
       border: palette.greenBorder,
     };
   }
   return {
-    label: '直连 / 已停止',
     shortLabel: '已停止',
-    icon: 'shield.slash.fill',
+    dot: '🔴',
     color: palette.amber,
     bg: palette.amberBg,
     border: palette.amberBorder,
-  };
-}
-
-function toggleMeta(state, palette) {
-  if (state.isProxyActive) {
-    return {
-      url: 'egern:/stop',
-      label: '停止代理',
-      shortLabel: '停止',
-      icon: 'stop.circle.fill',
-      bg: palette.btnStopBg,
-    };
-  }
-  return {
-    url: 'egern:/start',
-    label: '启动代理',
-    shortLabel: '启动',
-    icon: 'play.circle.fill',
-    bg: palette.btnStartBg,
   };
 }
 
@@ -467,36 +441,6 @@ function formatLocation(geo) {
   const flag = countryCodeToFlag(geo.countryCode);
   const place = geo.city || geo.country || geo.countryCode || '未知地区';
   return `${flag} ${place}`;
-}
-
-function buildStatusBadge(meta) {
-  return {
-    type: 'stack',
-    direction: 'row',
-    alignItems: 'center',
-    gap: 4,
-    padding: [3, 8],
-    backgroundColor: meta.bg,
-    borderRadius: 99,
-    borderWidth: 1,
-    borderColor: meta.border,
-    children: [
-      {
-        type: 'image',
-        src: `sf-symbol:${meta.icon}`,
-        width: 11,
-        height: 11,
-        color: meta.color,
-      },
-      {
-        type: 'text',
-        text: meta.shortLabel,
-        font: { size: 11, weight: 'semibold' },
-        textColor: meta.color,
-        maxLines: 1,
-      },
-    ],
-  };
 }
 
 function buildInfoCard({ icon, iconColor, title, primary, secondary, palette, flex }) {
@@ -554,55 +498,20 @@ function buildInfoCard({ icon, iconColor, title, primary, secondary, palette, fl
   };
 }
 
-function buildActionButton({ url, icon, label, bg, fg, borderColor, flex }) {
-  return {
-    type: 'stack',
-    direction: 'row',
-    alignItems: 'center',
-    gap: 5,
-    padding: [7, 10],
-    backgroundColor: bg,
-    borderRadius: 10,
-    ...(borderColor ? { borderWidth: 1, borderColor } : {}),
-    ...(flex ? { flex } : {}),
-    url,
-    children: [
-      { type: 'spacer' },
-      {
-        type: 'image',
-        src: `sf-symbol:${icon}`,
-        width: 13,
-        height: 13,
-        color: fg,
-      },
-      {
-        type: 'text',
-        text: label,
-        font: { size: 12, weight: 'semibold' },
-        textColor: fg,
-        maxLines: 1,
-        minScale: 0.85,
-      },
-      { type: 'spacer' },
-    ],
-  };
-}
-
 // ---------- Family-Specific Layouts ----------
 
 function renderSmall(state, config, palette, refreshAfter) {
   const sMeta = statusMeta(state, palette);
-  const tMeta = toggleMeta(state, palette);
   const egressIp = maskIp(state.egress && state.egress.ip, config.hideIp);
   const locText = formatLocation(state.egress);
 
-  // iOS systemSmall only supports one tap URL (the root widget url)
+  // Tap opens Egern; the widget itself never starts/stops the proxy.
   return {
     type: 'widget',
-    url: tMeta.url,
+    url: 'egern:/',
     refreshAfter,
     padding: 13,
-    gap: 6,
+    gap: 5,
     backgroundGradient: {
       type: 'linear',
       colors: palette.bgGradient,
@@ -610,6 +519,8 @@ function renderSmall(state, config, palette, refreshAfter) {
       endPoint: { x: 1, y: 1 },
     },
     children: [
+      // Header: status dot + title + freshness (the dot says it all,
+      // so there is no separate "running" label anymore)
       {
         type: 'stack',
         direction: 'row',
@@ -617,90 +528,85 @@ function renderSmall(state, config, palette, refreshAfter) {
         gap: 6,
         children: [
           {
-            type: 'image',
-            src: `sf-symbol:${sMeta.icon}`,
-            width: 16,
-            height: 16,
-            color: sMeta.color,
+            type: 'text',
+            text: sMeta.dot,
+            font: { size: 15 },
+            maxLines: 1,
           },
           {
             type: 'text',
             text: truncate(config.title, 10),
-            font: { size: 14, weight: 'bold' },
+            font: { size: 15, weight: 'bold' },
             textColor: palette.textPrimary,
             maxLines: 1,
             minScale: 0.8,
           },
           { type: 'spacer' },
-          state.latencyMs
-            ? {
-                type: 'text',
-                text: `${state.latencyMs}ms`,
-                font: { size: 10, weight: 'medium', family: 'Menlo' },
-                textColor: palette.textSecondary,
-                maxLines: 1,
-              }
-            : { type: 'spacer', length: 0 },
+          {
+            type: 'date',
+            date: state.updatedAt,
+            format: 'relative',
+            font: { size: 10, weight: 'regular' },
+            textColor: palette.textMuted,
+            maxLines: 1,
+          },
         ],
       },
+      // Hero: big latency number in the status color
+      state.latencyMs
+        ? {
+            type: 'stack',
+            direction: 'row',
+            alignItems: 'end',
+            gap: 4,
+            children: [
+              {
+                type: 'text',
+                text: `${state.latencyMs}`,
+                font: { size: 36, weight: 'bold', family: 'Menlo' },
+                textColor: sMeta.color,
+                maxLines: 1,
+                minScale: 0.7,
+              },
+              {
+                type: 'text',
+                text: 'ms',
+                font: { size: 15, weight: 'semibold' },
+                textColor: sMeta.color,
+                maxLines: 1,
+              },
+            ],
+          }
+        : {
+            type: 'text',
+            text: sMeta.shortLabel,
+            font: { size: 30, weight: 'bold' },
+            textColor: sMeta.color,
+            maxLines: 1,
+          },
       {
         type: 'text',
-        text: sMeta.label,
-        font: { size: 12, weight: 'semibold' },
-        textColor: sMeta.color,
+        text: state.online ? `延迟 · ${config.proxyPolicy}` : '离线 · 显示缓存数据',
+        font: { size: 11, weight: 'medium' },
+        textColor: palette.textSecondary,
         maxLines: 1,
       },
       { type: 'spacer' },
       {
-        type: 'stack',
-        direction: 'column',
-        alignItems: 'start',
-        gap: 2,
-        children: [
-          {
-            type: 'text',
-            text: locText,
-            font: { size: 12, weight: 'medium' },
-            textColor: palette.textPrimary,
-            maxLines: 1,
-            minScale: 0.8,
-          },
-          {
-            type: 'text',
-            text: egressIp,
-            font: { size: 11, weight: 'regular', family: 'Menlo' },
-            textColor: palette.textSecondary,
-            maxLines: 1,
-            minScale: 0.72,
-          },
-        ],
+        type: 'text',
+        text: locText,
+        font: { size: 13, weight: 'medium' },
+        textColor: palette.textPrimary,
+        maxLines: 1,
+        minScale: 0.8,
       },
       {
-        type: 'stack',
-        direction: 'row',
-        alignItems: 'center',
-        gap: 4,
-        padding: [7, 10],
-        backgroundColor: tMeta.bg,
-        borderRadius: 12,
-        children: [
-          { type: 'spacer' },
-          {
-            type: 'image',
-            src: `sf-symbol:${tMeta.icon}`,
-            width: 12,
-            height: 12,
-            color: palette.btnOnAccent,
-          },
-          {
-            type: 'text',
-            text: `点击${tMeta.label}`,
-            font: { size: 11, weight: 'semibold' },
-            textColor: palette.btnOnAccent,
-            maxLines: 1,
-          },
-          { type: 'spacer' },
-        ],
+        type: 'text',
+        text: egressIp,
+        font: { size: 11, weight: 'regular', family: 'Menlo' },
+        textColor: palette.textSecondary,
+        maxLines: 1,
+        minScale: 0.72,
       },
     ],
   };
@@ -708,17 +614,18 @@ function renderSmall(state, config, palette, refreshAfter) {
 
 function renderMedium(state, config, palette, refreshAfter) {
   const sMeta = statusMeta(state, palette);
-  const tMeta = toggleMeta(state, palette);
   const egressIp = maskIp(state.egress && state.egress.ip, config.hideIp);
   const egressSub = state.egress
     ? `${formatLocation(state.egress)}${state.egress.asn ? ` · ${state.egress.asn}` : ''}`
     : '等待检测';
+  const directIp = maskIp(state.direct && state.direct.ip, config.hideIp);
+  const directSub = state.direct ? truncate(formatLocation(state.direct), 22) : '等待检测';
   const localPrimary = state.device.localIpv4 || (state.direct && maskIp(state.direct.ip, config.hideIp)) || '--';
   const localSub = truncate(state.device.netLabel, 18);
 
   return {
     type: 'widget',
-    url: tMeta.url,
+    url: 'egern:/',
     refreshAfter,
     padding: [12, 14],
     gap: 8,
@@ -729,7 +636,7 @@ function renderMedium(state, config, palette, refreshAfter) {
       endPoint: { x: 1, y: 1 },
     },
     children: [
-      // Header row
+      // Header: status dot + title + freshness
       {
         type: 'stack',
         direction: 'row',
@@ -737,11 +644,10 @@ function renderMedium(state, config, palette, refreshAfter) {
         gap: 6,
         children: [
           {
-            type: 'image',
-            src: 'sf-symbol:globe.asia.australia.fill',
-            width: 16,
-            height: 16,
-            color: palette.accent,
+            type: 'text',
+            text: sMeta.dot,
+            font: { size: 15 },
+            maxLines: 1,
           },
           {
             type: 'text',
@@ -750,27 +656,88 @@ function renderMedium(state, config, palette, refreshAfter) {
             textColor: palette.textPrimary,
             maxLines: 1,
           },
-          buildStatusBadge(sMeta),
           { type: 'spacer' },
-          state.latencyMs
-            ? {
-                type: 'text',
-                text: `${state.latencyMs}ms`,
-                font: { size: 11, weight: 'medium', family: 'Menlo' },
-                textColor: palette.textSecondary,
-                maxLines: 1,
-              }
-            : {
-                type: 'date',
-                date: state.updatedAt,
-                format: 'relative',
-                font: { size: 10, weight: 'regular' },
-                textColor: palette.textMuted,
-                maxLines: 1,
-              },
+          {
+            type: 'date',
+            date: state.updatedAt,
+            format: 'relative',
+            font: { size: 11, weight: 'regular' },
+            textColor: palette.textMuted,
+            maxLines: 1,
+          },
         ],
       },
-      // Two-column info cards
+      // Hero: big latency on the left, egress on the right
+      {
+        type: 'stack',
+        direction: 'row',
+        alignItems: 'end',
+        gap: 10,
+        children: [
+          state.latencyMs
+            ? {
+                type: 'stack',
+                direction: 'row',
+                alignItems: 'end',
+                gap: 4,
+                children: [
+                  {
+                    type: 'text',
+                    text: `${state.latencyMs}`,
+                    font: { size: 36, weight: 'bold', family: 'Menlo' },
+                    textColor: sMeta.color,
+                    maxLines: 1,
+                    minScale: 0.7,
+                  },
+                  {
+                    type: 'text',
+                    text: 'ms',
+                    font: { size: 14, weight: 'semibold' },
+                    textColor: sMeta.color,
+                    maxLines: 1,
+                  },
+                ],
+              }
+            : {
+                type: 'text',
+                text: sMeta.shortLabel,
+                font: { size: 26, weight: 'bold' },
+                textColor: sMeta.color,
+                maxLines: 1,
+              },
+          { type: 'spacer' },
+          {
+            type: 'stack',
+            direction: 'column',
+            alignItems: 'end',
+            gap: 2,
+            children: [
+              {
+                type: 'text',
+                text: `${state.isProxyActive ? '代理出口' : '当前出口'} · ${config.proxyPolicy}`,
+                font: { size: 11, weight: 'medium' },
+                textColor: palette.textSecondary,
+                maxLines: 1,
+              },
+              {
+                type: 'text',
+                text: truncate(egressSub, 22),
+                font: { size: 13, weight: 'semibold' },
+                textColor: palette.textPrimary,
+                maxLines: 1,
+              },
+              {
+                type: 'text',
+                text: egressIp,
+                font: { size: 11, weight: 'regular', family: 'Menlo' },
+                textColor: palette.textSecondary,
+                maxLines: 1,
+              },
+            ],
+          },
+        ],
+      },
+      // Bottom: local network + direct egress
       {
         type: 'stack',
         direction: 'row',
@@ -787,47 +754,12 @@ function renderMedium(state, config, palette, refreshAfter) {
             flex: 1,
           }),
           buildInfoCard({
-            icon: 'network',
-            iconColor: sMeta.color,
-            title: state.isProxyActive ? '代理出口' : '当前出口',
-            primary: egressIp,
-            secondary: truncate(egressSub, 22),
+            icon: 'arrow.triangle.branch',
+            iconColor: palette.accent,
+            title: '直连出口',
+            primary: directIp,
+            secondary: directSub,
             palette,
-            flex: 1,
-          }),
-        ],
-      },
-      // Action bar: smart toggle + explicit Start/Stop fallback buttons
-      {
-        type: 'stack',
-        direction: 'row',
-        alignItems: 'center',
-        gap: 8,
-        children: [
-          buildActionButton({
-            url: tMeta.url,
-            icon: tMeta.icon,
-            label: `一键${tMeta.label}`,
-            bg: tMeta.bg,
-            fg: palette.btnOnAccent,
-            flex: 2,
-          }),
-          buildActionButton({
-            url: 'egern:/start',
-            icon: 'play.fill',
-            label: 'Start',
-            bg: palette.cardBg,
-            fg: palette.green,
-            borderColor: palette.cardBorder,
-            flex: 1,
-          }),
-          buildActionButton({
-            url: 'egern:/stop',
-            icon: 'stop.fill',
-            label: 'Stop',
-            bg: palette.cardBg,
-            fg: palette.red,
-            borderColor: palette.cardBorder,
             flex: 1,
           }),
         ],
@@ -838,7 +770,6 @@ function renderMedium(state, config, palette, refreshAfter) {
 
 function renderLarge(state, config, palette, refreshAfter) {
   const sMeta = statusMeta(state, palette);
-  const tMeta = toggleMeta(state, palette);
   const egressIp = maskIp(state.egress && state.egress.ip, config.hideIp);
   const directIp = maskIp(state.direct && state.direct.ip, config.hideIp);
   const dnsText =
@@ -849,7 +780,7 @@ function renderLarge(state, config, palette, refreshAfter) {
 
   return {
     type: 'widget',
-    url: tMeta.url,
+    url: 'egern:/',
     refreshAfter,
     padding: 16,
     gap: 10,
@@ -868,11 +799,10 @@ function renderLarge(state, config, palette, refreshAfter) {
         gap: 8,
         children: [
           {
-            type: 'image',
-            src: 'sf-symbol:globe.asia.australia.fill',
-            width: 20,
-            height: 20,
-            color: palette.accent,
+            type: 'text',
+            text: sMeta.dot,
+            font: { size: 17 },
+            maxLines: 1,
           },
           {
             type: 'text',
@@ -881,7 +811,6 @@ function renderLarge(state, config, palette, refreshAfter) {
             textColor: palette.textPrimary,
             maxLines: 1,
           },
-          buildStatusBadge(sMeta),
           { type: 'spacer' },
           {
             type: 'date',
@@ -890,6 +819,69 @@ function renderLarge(state, config, palette, refreshAfter) {
             font: { size: 11, weight: 'regular' },
             textColor: palette.textMuted,
             maxLines: 1,
+          },
+        ],
+      },
+      // Hero: big latency + policy caption
+      {
+        type: 'stack',
+        direction: 'row',
+        alignItems: 'end',
+        gap: 10,
+        children: [
+          state.latencyMs
+            ? {
+                type: 'stack',
+                direction: 'row',
+                alignItems: 'end',
+                gap: 5,
+                children: [
+                  {
+                    type: 'text',
+                    text: `${state.latencyMs}`,
+                    font: { size: 44, weight: 'bold', family: 'Menlo' },
+                    textColor: sMeta.color,
+                    maxLines: 1,
+                    minScale: 0.7,
+                  },
+                  {
+                    type: 'text',
+                    text: 'ms',
+                    font: { size: 16, weight: 'semibold' },
+                    textColor: sMeta.color,
+                    maxLines: 1,
+                  },
+                ],
+              }
+            : {
+                type: 'text',
+                text: sMeta.shortLabel,
+                font: { size: 32, weight: 'bold' },
+                textColor: sMeta.color,
+                maxLines: 1,
+              },
+          { type: 'spacer' },
+          {
+            type: 'stack',
+            direction: 'column',
+            alignItems: 'end',
+            gap: 2,
+            children: [
+              {
+                type: 'text',
+                text: state.online ? `延迟 · ${config.proxyPolicy}` : '离线 · 显示缓存数据',
+                font: { size: 12, weight: 'medium' },
+                textColor: palette.textSecondary,
+                maxLines: 1,
+              },
+              {
+                type: 'text',
+                text: truncate(formatLocation(state.egress), 20),
+                font: { size: 13, weight: 'semibold' },
+                textColor: palette.textPrimary,
+                maxLines: 1,
+              },
+            ],
           },
         ],
       },
@@ -939,15 +931,16 @@ function renderLarge(state, config, palette, refreshAfter) {
           buildInfoCard({
             icon: 'server.rack',
             iconColor: palette.amber,
-            title: 'DNS / 延迟',
-            primary: state.latencyMs ? `${state.latencyMs} ms` : '--',
-            secondary: truncate(dnsText, 24),
+            title: 'DNS 服务器',
+            primary: truncate(dnsText, 18),
+            secondary: state.device.isWifi ? 'Wi-Fi' : state.device.netType,
             palette,
             flex: 1,
           }),
         ],
       },
-      // Org / ASN detail strip
+      { type: 'spacer' },
+      // Org / ASN detail strip (tap opens Egern connections)
       {
         type: 'stack',
         direction: 'row',
@@ -984,54 +977,17 @@ function renderLarge(state, config, palette, refreshAfter) {
           },
         ],
       },
-      { type: 'spacer' },
-      // Controls
-      {
-        type: 'stack',
-        direction: 'row',
-        alignItems: 'center',
-        gap: 8,
-        children: [
-          buildActionButton({
-            url: tMeta.url,
-            icon: tMeta.icon,
-            label: `一键${tMeta.label}`,
-            bg: tMeta.bg,
-            fg: palette.btnOnAccent,
-            flex: 2,
-          }),
-          buildActionButton({
-            url: 'egern:/start',
-            icon: 'play.fill',
-            label: '启动',
-            bg: palette.cardBg,
-            fg: palette.green,
-            borderColor: palette.cardBorder,
-            flex: 1,
-          }),
-          buildActionButton({
-            url: 'egern:/stop',
-            icon: 'stop.fill',
-            label: '停止',
-            bg: palette.cardBg,
-            fg: palette.red,
-            borderColor: palette.cardBorder,
-            flex: 1,
-          }),
-        ],
-      },
     ],
   };
 }
 
 function renderAccessoryRectangular(state, config, palette, refreshAfter) {
   const sMeta = statusMeta(state, palette);
-  const tMeta = toggleMeta(state, palette);
   const ip = maskIp(state.egress && state.egress.ip, config.hideIp);
 
   return {
     type: 'widget',
-    url: tMeta.url,
+    url: 'egern:/',
     refreshAfter,
     gap: 2,
     children: [
@@ -1042,10 +998,10 @@ function renderAccessoryRectangular(state, config, palette, refreshAfter) {
         gap: 4,
         children: [
           {
-            type: 'image',
-            src: `sf-symbol:${sMeta.icon}`,
-            width: 12,
-            height: 12,
+            type: 'text',
+            text: sMeta.dot,
+            font: { size: 12 },
+            maxLines: 1,
           },
           {
             type: 'text',
@@ -1065,7 +1021,7 @@ function renderAccessoryRectangular(state, config, palette, refreshAfter) {
       },
       {
         type: 'text',
-        text: `点按${tMeta.label}`,
+        text: state.latencyMs ? `延迟 ${state.latencyMs} ms` : '延迟 --',
         font: { size: 'caption2', weight: 'medium' },
         opacity: 0.8,
         maxLines: 1,
@@ -1076,11 +1032,10 @@ function renderAccessoryRectangular(state, config, palette, refreshAfter) {
 
 function renderAccessoryCircular(state, palette, refreshAfter) {
   const sMeta = statusMeta(state, palette);
-  const tMeta = toggleMeta(state, palette);
 
   return {
     type: 'widget',
-    url: tMeta.url,
+    url: 'egern:/',
     refreshAfter,
     children: [
       {
@@ -1090,10 +1045,10 @@ function renderAccessoryCircular(state, palette, refreshAfter) {
         gap: 2,
         children: [
           {
-            type: 'image',
-            src: `sf-symbol:${sMeta.icon}`,
-            width: 18,
-            height: 18,
+            type: 'text',
+            text: sMeta.dot,
+            font: { size: 20 },
+            maxLines: 1,
           },
           {
             type: 'text',
@@ -1109,17 +1064,16 @@ function renderAccessoryCircular(state, palette, refreshAfter) {
 
 function renderAccessoryInline(state, config, palette, refreshAfter) {
   const sMeta = statusMeta(state, palette);
-  const tMeta = toggleMeta(state, palette);
   const flag = state.egress ? countryCodeToFlag(state.egress.countryCode) : '🌐';
 
   return {
     type: 'widget',
-    url: tMeta.url,
+    url: 'egern:/',
     refreshAfter,
     children: [
       {
         type: 'text',
-        text: `${truncate(config.title, 8)} ${sMeta.shortLabel} ${flag}`,
+        text: `${sMeta.dot} ${truncate(config.title, 8)} ${sMeta.shortLabel} ${flag}`,
         font: { size: 'body', weight: 'medium' },
         maxLines: 1,
       },
@@ -1166,7 +1120,7 @@ export default async function (ctx) {
     // Hard fallback: never return an invalid DSL even on unexpected runtime errors
     return {
       type: 'widget',
-      url: 'egern:/start',
+      url: 'egern:/',
       refreshAfter,
       padding: 14,
       gap: 6,
@@ -1181,7 +1135,7 @@ export default async function (ctx) {
         },
         {
           type: 'text',
-          text: truncate((err && err.message) || '点击启动代理并重试', 60),
+          text: truncate((err && err.message) || '打开 Egern 查看详情', 60),
           font: { size: 'caption1' },
           textColor: palette.textSecondary,
           maxLines: 2,

@@ -1,8 +1,8 @@
 name: "Proxy Control Widget"
-description: "iOS 桌面与锁屏代理状态小组件，支持一键切换代理 Start / Stop、多接口容灾与离线缓存"
+description: "iOS 桌面与锁屏代理状态小组件：大字延迟、状态圆点、多接口容灾与离线缓存；点按只打开 Egern"
 author: "mnxoo"
 homepage: "https://github.com/mnxoo/proxy-toolkit"
-icon: "checkmark.shield.fill"
+icon: "circle.fill"
 
 env_schema:
   TITLE:

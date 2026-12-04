@@ -1,5 +1,5 @@
 name: "Proxy Control Widget"
-description: "iOS 桌面与锁屏代理状态小组件：出口城市大字显示、延迟、状态圆点、多接口容灾与离线缓存；点按只打开 Egern"
+description: "iOS 桌面与锁屏代理状态小组件：出口城市大字显示、节点标签、延迟、状态圆点、多接口容灾与离线缓存；点按只打开 Egern"
 author: "mnxoo"
 homepage: "https://github.com/mnxoo/proxy-toolkit"
 icon: "circle.fill"
@@ -13,6 +13,10 @@ env_schema:
     name: "探测策略名"
     description: "默认探测 DefaultProxy 策略组；可改为其他策略组名称"
     default_value: "DefaultProxy"
+  NODE_TAGS:
+    name: "节点标签映射"
+    description: "按出口 ASN/运营商给当前节点打标签，显示在城市旁边；格式如 AS25820:JMS,IT7:JMS,AS24940:HZN,Hetzner:HZN，多个用逗号隔开；自己的节点按这个格式追加，如 AS12345:LSR"
+    default_value: "AS25820:JMS,IT7:JMS,AS24940:HZN,Hetzner:HZN"
   REFRESH_MINUTES:
     name: "刷新间隔（分钟）"
     description: "自动刷新周期，默认 15 分钟，最低 5 分钟；iOS 对每个小组件有每日刷新预算，设得太短反而会被系统限流、长时间不更新"

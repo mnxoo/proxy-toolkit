@@ -17,6 +17,14 @@
  * Optional Environment Variables (ctx.env):
  *   TITLE            Widget header title (default: "Egern")
  *   PROXY_POLICY     Policy name for proxy probe (default: DefaultProxy)
+ *   NODE_TAGS        Map egress ASN/org to a 3-letter node tag shown next
+ *                    to the city, e.g. "AS25820:JMS,IT7:JMS,AS24940:HZN,
+ *                    Hetzner:HZN" (default). A match is an ASN number
+ *                    (with or without the AS prefix) or an org substring.
+ *                    Egern exposes no node-name API, so the tag is
+ *                    derived from the egress IP's ASN/organization;
+ *                    add your own pairs (e.g. "AS12345:LSR") for nodes
+ *                    the defaults don't cover.
  *   REFRESH_MINUTES  Auto-refresh interval in minutes (default: 15, min: 5)
  *                    NOTE: iOS gives each widget a limited daily refresh
  *                    budget. 5 min sounds fresher but burns the budget and
@@ -146,6 +154,46 @@ function truncate(str, maxLen) {
   if (!str) return '';
   const s = String(str).trim();
   return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s;
+}
+
+// ---------- Node Tag ----------
+// Egern's scripting API exposes no node name — the widget cannot ask
+// which proxy node is active. What it can see is the egress IP's ASN
+// and organization from the geo lookup, so the node tag is derived
+// from those: NODE_TAGS is a comma-separated list of `match:TAG`
+// pairs; a match is an ASN number (with or without the "AS" prefix)
+// or a case-insensitive organization substring. First match wins.
+// Defaults: IT7 Networks (AS25820, the network Just My Socks runs on)
+// maps to JMS, Hetzner (AS24940) maps to HZN.
+const DEFAULT_NODE_TAGS = 'AS25820:JMS,IT7:JMS,AS24940:HZN,Hetzner:HZN';
+
+function parseNodeTags(raw) {
+  const out = [];
+  for (const part of String(raw || '').split(',')) {
+    const idx = part.indexOf(':');
+    if (idx <= 0) continue;
+    const match = part.slice(0, idx).trim();
+    const tag = part.slice(idx + 1).trim();
+    if (match && tag) out.push({ match, tag });
+  }
+  return out;
+}
+
+function nodeTagOf(geo, nodeTags) {
+  if (!geo || !nodeTags || nodeTags.length === 0) return '';
+  const asnNorm = String(geo.asn || '').replace(/^AS/i, '').toUpperCase();
+  const orgLower = String(geo.org || '').toLowerCase();
+  for (const { match, tag } of nodeTags) {
+    const m = match.trim();
+    if (!m) continue;
+    // ASN form: digits, optionally "AS"-prefixed.
+    if (/^AS?\d+$/i.test(m)) {
+      if (asnNorm && asnNorm === m.replace(/^AS/i, '').toUpperCase()) return tag;
+    } else if (orgLower && orgLower.includes(m.toLowerCase())) {
+      return tag;
+    }
+  }
+  return '';
 }
 
 function readCache(ctx) {
@@ -392,6 +440,13 @@ async function collectState(ctx, config) {
     isProxyActive = device.hasLocalProxySignal;
   }
 
+  // Node tag: only when the egress is a proxy exit (running), or when
+  // offline and the egress comes from cache. When stopped, the egress
+  // is the direct connection, so no tag applies.
+  const nodeTag = (isProxyActive || !online)
+    ? nodeTagOf(egress, config.nodeTags)
+    : '';
+
   const nowIso = new Date().toISOString();
   const state = {
     online,
@@ -401,6 +456,7 @@ async function collectState(ctx, config) {
     egress,
     direct,
     latencyMs,
+    nodeTag,
     updatedAt: online ? nowIso : (cached && cached.updatedAt) || nowIso,
   };
 
@@ -450,6 +506,36 @@ function statusMeta(state, palette) {
 function formatLocation(geo) {
   if (!geo) return '暂无数据';
   return geo.city || geo.country || geo.countryCode || '未知地区';
+}
+
+// Hero: egress city with the node tag (JMS/HZN/LSR) when known —
+// a small accent tag on the city's baseline, like the "ms" unit.
+function heroCity(state, palette, size) {
+  const city = {
+    type: 'text',
+    text: formatLocation(state.egress),
+    font: { size, weight: 'semibold' },
+    textColor: palette.textPrimary,
+    maxLines: 1,
+    minScale: 0.7,
+  };
+  if (!state.nodeTag) return city;
+  return {
+    type: 'stack',
+    direction: 'row',
+    alignItems: 'end',
+    gap: 6,
+    children: [
+      {
+        type: 'text',
+        text: state.nodeTag,
+        font: { size: Math.max(12, Math.round(size / 2)), weight: 'semibold' },
+        textColor: palette.accent,
+        maxLines: 1,
+      },
+      city,
+    ],
+  };
 }
 
 // ---------- Family-Specific Layouts ----------
@@ -550,15 +636,8 @@ function renderSmall(state, config, palette, refreshAfter) {
       { type: 'spacer' },
       // Latency hero: big number between the title and the city
       latencyLine(state, palette, 28),
-      // Hero: the egress city, large and calm
-      {
-        type: 'text',
-        text: formatLocation(state.egress),
-        font: { size: 24, weight: 'semibold' },
-        textColor: palette.textPrimary,
-        maxLines: 1,
-        minScale: 0.7,
-      },
+      // Hero: the egress city, large and calm, with the node tag
+      heroCity(state, palette, 24),
       {
         type: 'text',
         text: egressIp,
@@ -638,14 +717,7 @@ function renderMedium(state, config, palette, refreshAfter) {
             gap: 3,
             flex: 1,
             children: [
-              {
-                type: 'text',
-                text: formatLocation(state.egress),
-                font: { size: 28, weight: 'semibold' },
-                textColor: palette.textPrimary,
-                maxLines: 1,
-                minScale: 0.7,
-              },
+              heroCity(state, palette, 28),
               {
                 type: 'text',
                 text: egressIp,
@@ -752,14 +824,7 @@ function renderLarge(state, config, palette, refreshAfter) {
             gap: 4,
             flex: 1,
             children: [
-              {
-                type: 'text',
-                text: formatLocation(state.egress),
-                font: { size: 36, weight: 'semibold' },
-                textColor: palette.textPrimary,
-                maxLines: 1,
-                minScale: 0.7,
-              },
+              heroCity(state, palette, 36),
               {
                 type: 'text',
                 text: egressIp,
@@ -941,7 +1006,9 @@ function renderAccessoryRectangular(state, config, palette, refreshAfter) {
       },
       {
         type: 'text',
-        text: `${formatLocation(state.egress)} · ${ip}`,
+        text: state.nodeTag
+          ? `${state.nodeTag} · ${formatLocation(state.egress)} · ${ip}`
+          : `${formatLocation(state.egress)} · ${ip}`,
         font: { size: 'caption1', weight: 'regular' },
         maxLines: 1,
         minScale: 0.75,
@@ -1012,6 +1079,7 @@ export default async function (ctx) {
   const config = {
     title: safeEnv(ctx, 'TITLE', 'Egern'),
     proxyPolicy: safeEnv(ctx, 'PROXY_POLICY', 'DefaultProxy'),
+    nodeTags: parseNodeTags(safeEnv(ctx, 'NODE_TAGS', DEFAULT_NODE_TAGS)),
     refreshMinutes: clampInt(safeEnv(ctx, 'REFRESH_MINUTES', '15'), 5, 5, 180),
     timeoutMs: clampInt(safeEnv(ctx, 'TIMEOUT_MS', '3500'), 3500, 1500, 10000),
     hideIp: safeEnv(ctx, 'HIDE_IP', 'false').toLowerCase() === 'true',

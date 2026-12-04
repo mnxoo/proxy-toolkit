@@ -15,8 +15,8 @@ env_schema:
     default_value: "DefaultProxy"
   NODE_TAGS:
     name: "节点标签映射"
-    description: "按出口 ASN/运营商给当前节点打标签，显示在城市旁边；格式如 AS25820:JMS,IT7:JMS,AS24940:HZN,Hetzner:HZN，多个用逗号隔开；自己的节点按这个格式追加，如 AS12345:LSR"
-    default_value: "AS25820:JMS,IT7:JMS,AS24940:HZN,Hetzner:HZN"
+    description: "按出口 ASN/运营商给当前节点打标签，显示在城市旁边；格式如 AS25820:JMS,IT7:JMS,AS24940:HZN,Hetzner:HZN,AS174:LSR,Cogent:LSR，多个用逗号隔开；自己的节点按这个格式追加"
+    default_value: "AS25820:JMS,IT7:JMS,AS24940:HZN,Hetzner:HZN,AS174:LSR,Cogent:LSR"
   REFRESH_MINUTES:
     name: "刷新间隔（分钟）"
     description: "自动刷新周期，默认 15 分钟，最低 5 分钟；iOS 对每个小组件有每日刷新预算，设得太短反而会被系统限流、长时间不更新"

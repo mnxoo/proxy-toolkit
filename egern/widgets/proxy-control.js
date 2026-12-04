@@ -19,8 +19,9 @@
  *   PROXY_POLICY     Policy name for proxy probe (default: DefaultProxy)
  *   NODE_TAGS        Map egress ASN/org to a 3-letter node tag shown next
  *                    to the city, e.g. "AS25820:JMS,IT7:JMS,AS24940:HZN,
- *                    Hetzner:HZN" (default). A match is an ASN number
- *                    (with or without the AS prefix) or an org substring.
+ *                    Hetzner:HZN,AS174:LSR,Cogent:LSR" (default). A match
+ *                    is an ASN number (with or without the AS prefix) or
+ *                    an org substring.
  *                    Egern exposes no node-name API, so the tag is
  *                    derived from the egress IP's ASN/organization;
  *                    add your own pairs (e.g. "AS12345:LSR") for nodes
@@ -164,8 +165,8 @@ function truncate(str, maxLen) {
 // pairs; a match is an ASN number (with or without the "AS" prefix)
 // or a case-insensitive organization substring. First match wins.
 // Defaults: IT7 Networks (AS25820, the network Just My Socks runs on)
-// maps to JMS, Hetzner (AS24940) maps to HZN.
-const DEFAULT_NODE_TAGS = 'AS25820:JMS,IT7:JMS,AS24940:HZN,Hetzner:HZN';
+// maps to JMS, Hetzner (AS24940) maps to HZN, Cogent (AS174) maps to LSR.
+const DEFAULT_NODE_TAGS = 'AS25820:JMS,IT7:JMS,AS24940:HZN,Hetzner:HZN,AS174:LSR,Cogent:LSR';
 
 function parseNodeTags(raw) {
   const out = [];
